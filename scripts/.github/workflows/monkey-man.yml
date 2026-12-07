@@ -1,0 +1,51 @@
+name: Monkey Man automatisch bijwerken
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 5 * * 0'
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  models: read
+  pages: write
+  id-token: write
+concurrency:
+  group: monkey-man-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nieuwe woorden genereren
+        if: github.event_name != 'push'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/update.py
+      - name: Database controleren
+        run: python scripts/test_update.py
+      - name: Database bewaren
+        if: github.event_name != 'push'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add words.json
+          if ! git diff --cached --quiet; then git commit -m 'Automatische woordenschatupdate'; git push origin HEAD:main; fi
+      - name: Website voorbereiden
+        run: |
+          mkdir -p _site
+          cp index.html words.json _site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publiceren
+        id: deployment
+        uses: actions/deploy-pages@v4
